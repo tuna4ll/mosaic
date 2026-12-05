@@ -5,8 +5,8 @@ FROM Xlib IMPORT XOpenDisplay, XCloseDisplay, XDefaultScreen, XRootWindow,
                  XDisplayWidth, XDisplayHeight, XDefaultVisual,
                  XDefaultColormap, XDefaultDepth, XPending, XFlush,
                  XConnectionNumber ;
-FROM XGlue IMPORT Event, mx_next_event, mx_install_error_handler,
-                  mx_close_im ;
+FROM XGlue IMPORT Event, Rect, mx_next_event, mx_install_error_handler,
+                  mx_close_im, mx_monitors, mx_watch_monitors ;
 FROM Posix IMPORT PollFd, POLLIN, poll ;
 FROM libc IMPORT getenv ;
 IMPORT Log ;
@@ -32,6 +32,7 @@ BEGIN
   visual := XDefaultVisual (dpy, screen) ;
   colormap := XDefaultColormap (dpy, screen) ;
   depth := XDefaultDepth (dpy, screen) ;
+  UpdateMonitors ;
   RETURN TRUE
 END Open ;
 
@@ -69,6 +70,57 @@ BEGIN
   RETURN mx_next_event (dpy, e) # 0
 END NextEvent ;
 
+PROCEDURE UpdateMonitors ;
 BEGIN
-  dpy := NIL
+  monitorCount := mx_monitors (dpy, root, monitors, MaxMonitors, primary,
+                               width, height)
+END UpdateMonitors ;
+
+PROCEDURE WatchMonitors ;
+BEGIN
+  mx_watch_monitors (dpy, root)
+END WatchMonitors ;
+
+(* steps from x, y to the rectangle; 0 inside it *)
+PROCEDURE Distance (VAR r: Rect; x, y: INTEGER) : INTEGER ;
+VAR
+  dx, dy: INTEGER ;
+BEGIN
+  dx := 0 ;
+  dy := 0 ;
+  IF x < r.x THEN dx := r.x - x
+  ELSIF x >= r.x + r.width THEN dx := x - (r.x + r.width) + 1
+  END ;
+  IF y < r.y THEN dy := r.y - y
+  ELSIF y >= r.y + r.height THEN dy := y - (r.y + r.height) + 1
+  END ;
+  RETURN dx + dy
+END Distance ;
+
+PROCEDURE MonitorAt (x, y: INTEGER) : INTEGER ;
+VAR
+  i, best, d, bestDistance: INTEGER ;
+BEGIN
+  best := 0 ;
+  bestDistance := Distance (monitors[0], x, y) ;
+  FOR i := 1 TO monitorCount - 1 DO
+    d := Distance (monitors[i], x, y) ;
+    IF d < bestDistance
+    THEN
+      best := i ;
+      bestDistance := d
+    END
+  END ;
+  RETURN best
+END MonitorAt ;
+
+PROCEDURE OnScreen (x, y: INTEGER) : BOOLEAN ;
+BEGIN
+  RETURN Distance (monitors[MonitorAt (x, y)], x, y) = 0
+END OnScreen ;
+
+BEGIN
+  dpy := NIL ;
+  monitorCount := 0 ;
+  primary := 0
 END XServer.

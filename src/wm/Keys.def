@@ -6,7 +6,8 @@ TYPE
   Action = (NoAction, CycleNext, CyclePrev, CloseWindow, MinimizeWindow,
             MaximizeWindow, FullscreenWindow, DesktopNext, DesktopPrev,
             GotoDesktop, SendNext, SendPrev, OpenLauncher, OpenTerminal,
-            OpenFiles, VolumeUp, VolumeDown, VolumeToggleMute) ;
+            OpenFiles, VolumeUp, VolumeDown, VolumeToggleMute,
+            MonitorNext, MonitorPrev) ;
 
 PROCEDURE Grab ;
 

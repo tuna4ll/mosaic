@@ -3,7 +3,8 @@ IMPLEMENTATION MODULE Desktop ;
 FROM Xlib IMPORT Time, Pixmap, None, XCreatePixmap, XFreePixmap,
                  XSetWindowBackgroundPixmap, XSetWindowBackground,
                  XClearWindow ;
-FROM XServer IMPORT dpy, root, depth, visual, colormap, width, height ;
+FROM XServer IMPORT dpy, root, depth, visual, colormap, width, height,
+                    monitors, monitorCount ;
 FROM Wallpaper IMPORT mx_wallpaper, Fill, Fit, Center, Tiled ;
 FROM Menu IMPORT Dispatch ;
 FROM Gfx IMPORT Surface ;
@@ -46,7 +47,7 @@ BEGIN
   THEN
     pattern := mx_wallpaper (dpy, root, visual, colormap, depth, image,
                              ImageMode (), Gfx.Pixel (Gfx.Desk),
-                             width, height) ;
+                             width, height, monitors, monitorCount) ;
     IF pattern # None
     THEN
       IF XSetWindowBackgroundPixmap (dpy, root, pattern) = 0 THEN END ;

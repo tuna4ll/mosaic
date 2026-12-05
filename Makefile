@@ -13,8 +13,8 @@ LDFLAGS ?=
 # gm2 13 needs -fcpp for these; clean builds (ci) can pass DEPFLAGS=
 DEPFLAGS ?= -MMD -MP
 
-X11_CFLAGS := $(shell $(PKG_CONFIG) --cflags x11 xft)
-X11_LIBS := $(shell $(PKG_CONFIG) --libs x11 xft)
+X11_CFLAGS := $(shell $(PKG_CONFIG) --cflags x11 xft xrandr)
+X11_LIBS := $(shell $(PKG_CONFIG) --libs x11 xft xrandr)
 # only the window manager draws the wallpaper
 IMLIB_CFLAGS := $(shell $(PKG_CONFIG) --cflags imlib2)
 IMLIB_LIBS := $(shell $(PKG_CONFIG) --libs imlib2)

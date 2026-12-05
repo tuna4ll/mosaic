@@ -167,6 +167,8 @@ BEGIN
   Bind (XKLeft, ControlMask + Mod1Mask, DesktopPrev, 0) ;
   Bind (XKRight, ControlMask + Mod1Mask + ShiftMask, SendNext, 0) ;
   Bind (XKLeft, ControlMask + Mod1Mask + ShiftMask, SendPrev, 0) ;
+  Bind (XKRight, Mod4Mask + ShiftMask, MonitorNext, 0) ;
+  Bind (XKLeft, Mod4Mask + ShiftMask, MonitorPrev, 0) ;
   Bind (XRaiseVolume, 0, VolumeUp, 0) ;
   Bind (XLowerVolume, 0, VolumeDown, 0) ;
   Bind (XMuteAudio, 0, VolumeToggleMute, 0) ;
