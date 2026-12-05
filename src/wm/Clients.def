@@ -29,7 +29,8 @@ TYPE
     acceptsInput, takeFocus, deleteWindow: BOOLEAN ;
     decorated, minimized, maximized, fullscreen, urgent: BOOLEAN ;
     skipTaskbar, skipPager: BOOLEAN ;
-    strut: ARRAY [0..3] OF INTEGER ;
+    (* _NET_WM_STRUT_PARTIAL: left, right, top, bottom, then the ranges *)
+    strut: ARRAY [0..11] OF INTEGER ;
     next, stackNext, focusNext: Client ;
   END ;
 

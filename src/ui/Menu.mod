@@ -6,9 +6,9 @@ FROM Xlib IMPORT Time, KeySym, None, CurrentTime, False, True, XMapRaised,
                  XUngrabKeyboard, GrabModeAsync, GrabSuccess,
                  ButtonPressMask, ButtonReleaseMask, PointerMotionMask,
                  Expose, MotionNotify, ButtonPress, ButtonRelease, KeyPress ;
-FROM XGlue IMPORT Event ;
+FROM XGlue IMPORT Event, Rect ;
 FROM Posix IMPORT mx_signal_pending ;
-FROM XServer IMPORT dpy, width, height ;
+FROM XServer IMPORT dpy, monitors, MonitorAt ;
 FROM Win IMPORT Handle ;
 FROM Gfx IMPORT Surface ;
 IMPORT Win, Gfx, Str, Widgets, XServer ;
@@ -172,6 +172,7 @@ VAR
   text: ARRAY [0..15] OF CHAR ;
   done: BOOLEAN ;
   opened: Time ;
+  mon: Rect ;
 BEGIN
   IF m.count = 0
   THEN
@@ -191,11 +192,13 @@ BEGIN
   THEN
     DEC (y, ht)
   END ;
-  (* keep the whole menu on screen *)
-  IF x + w > width THEN x := width - w END ;
-  IF y + ht > height THEN y := height - ht END ;
-  IF x < 0 THEN x := 0 END ;
-  IF y < 0 THEN y := 0 END ;
+  (* keep the whole menu on the monitor it opens on *)
+  XServer.UpdateMonitors ;
+  mon := monitors[MonitorAt (x, y)] ;
+  IF x + w > mon.x + mon.width THEN x := mon.x + mon.width - w END ;
+  IF y + ht > mon.y + mon.height THEN y := mon.y + mon.height - ht END ;
+  IF x < mon.x THEN x := mon.x END ;
+  IF y < mon.y THEN y := mon.y END ;
   h := Win.CreatePopup (x, y, w, ht) ;
   IF XMapRaised (dpy, h^.window) = 0 THEN END ;
   IF (XGrabPointer (dpy, h^.window, False, ButtonPressMask + ButtonReleaseMask +

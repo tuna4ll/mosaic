@@ -19,11 +19,11 @@ On x86_64 Linux, install the latest release with:
 curl -fsSL https://github.com/tuna4ll/mosaic/releases/latest/download/install.sh | sh
 ```
 
-It needs libX11, libXft and Imlib2, and installs to `/usr/local` (set `PREFIX` to change it) plus an X session entry in `/usr/share/xsessions`.
+It needs libX11, libXft, libXrandr and Imlib2, and installs to `/usr/local` (set `PREFIX` to change it) plus an X session entry in `/usr/share/xsessions`.
 
 ## Building
 
-You need GNU Modula-2 (`gm2`), a C compiler, GNU Make, and the libX11, libXft and Imlib2 development files.
+You need GNU Modula-2 (`gm2`), a C compiler, GNU Make, and the libX11, libXft, libXrandr and Imlib2 development files.
 
 ```sh
 make
@@ -49,6 +49,7 @@ env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS DISPLAY=:91 \
 | Alt+F4 / F9 / F10 / F11 | close / minimize / maximize / fullscreen |
 | Ctrl+Alt+Left/Right, Ctrl+Alt+1–9 | switch desktop |
 | Ctrl+Alt+Shift+Left/Right | move window to the next desktop |
+| Super+Shift+Left/Right | move window to the next monitor |
 | Alt+drag, Alt+right drag | move, resize |
 
 ## Configuration
@@ -65,5 +66,5 @@ desktop.pattern = tiles
 desktop.image = ~/Pictures/wallpaper.jpg
 desktop.image.mode = fill   # fill | fit | center | tile
 clock.format = %a %d %b  %H:%M
-panel.position = top        # or bottom
+panel.position = top        # or bottom, on the primary monitor
 ```

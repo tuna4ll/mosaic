@@ -13,7 +13,7 @@ EXPORT UNQUALIFIED
   mx_set_override_redirect,
   mx_configure_window, mx_send_configure_notify,
   mx_send_client_message, mx_numlock_mask, mx_create_ic, mx_destroy_ic,
-  mx_close_im, mx_lookup_key ;
+  mx_close_im, mx_lookup_key, Rect, mx_monitors, mx_watch_monitors ;
 
 TYPE
   Event = RECORD
@@ -25,6 +25,10 @@ TYPE
     overrideRedirect, format: INTEGER ;
     data: ARRAY [0..4] OF LONGINT ;
     raw: ARRAY [0..23] OF LONGINT ;
+  END ;
+
+  Rect = RECORD
+    x, y, width, height: INTEGER ;
   END ;
 
 PROCEDURE mx_next_event (dpy: Display; VAR e: Event) : INTEGER ;
@@ -59,5 +63,12 @@ PROCEDURE mx_close_im ;
 PROCEDURE mx_lookup_key (ic: ADDRESS; VAR raw: ARRAY OF LONGINT;
                          VAR buf: ARRAY OF CHAR; len: INTEGER;
                          VAR sym: KeySym) : INTEGER ;
+
+(* the monitor layout, sorted left to right; returns how many *)
+PROCEDURE mx_monitors (dpy: Display; root: Window; VAR out: ARRAY OF Rect;
+                       max: INTEGER; VAR primary, rootWidth,
+                       rootHeight: INTEGER) : INTEGER ;
+(* monitor changes then arrive as a ConfigureNotify on root *)
+PROCEDURE mx_watch_monitors (dpy: Display; root: Window) ;
 
 END XGlue.

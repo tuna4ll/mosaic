@@ -24,15 +24,17 @@ FROM Xlib IMPORT Window, Atom, Time, None, CurrentTime, False,
                  IconicState, WithdrawnState, XA_ATOM, XA_CARDINAL,
                  XA_WM_NAME, XA_WM_HINTS, XA_WM_NORMAL_HINTS,
                  XA_WM_TRANSIENT_FOR ;
-FROM XGlue IMPORT Event, mx_become_wm, mx_window_attrs, mx_size_hints,
+FROM XGlue IMPORT Event, Rect, mx_become_wm, mx_window_attrs, mx_size_hints,
                   mx_wm_hints, mx_configure_window, mx_send_client_message,
                   mx_compress_motion, mx_numlock_mask ;
-FROM XServer IMPORT dpy, root, width, height ;
+FROM XServer IMPORT dpy, root, width, height, monitors, monitorCount,
+                    MaxMonitors, MonitorAt ;
 FROM Clients IMPORT Client, Kind, AllDesktops ;
 FROM Storage IMPORT ALLOCATE, DEALLOCATE ;
 FROM Frames IMPORT Part ;
 FROM Keys IMPORT Action ;
-IMPORT Clients, Frames, Keys, Ewmh, Atoms, Props, Config, Str, Desktop, Log ;
+IMPORT Clients, Frames, Keys, Ewmh, Atoms, Props, Config, Str, Desktop, Log,
+       XServer ;
 
 CONST
   RootMask = SubstructureRedirectMask + SubstructureNotifyMask +
@@ -53,7 +55,10 @@ TYPE
 VAR
   focused: Client ;
   currentDesktop, desktopCount: INTEGER ;
-  workX, workY, workWidth, workHeight: INTEGER ;
+  (* each monitor less the docks on it; area is what _NET_WORKAREA says *)
+  work: ARRAY [0..MaxMonitors - 1] OF Rect ;
+  workCount: INTEGER ;
+  area: Rect ;
   cascade: INTEGER ;
   lastTime: Time ;
   scanning: BOOLEAN ;
@@ -365,28 +370,91 @@ BEGIN
 END ReadMotifHints ;
 
 PROCEDURE ReadStrut (c: Client) ;
+CONST
+  Whole = MAX (INTEGER) ;
 VAR
   s: ARRAY [0..11] OF LONGCARD ;
   i: CARDINAL ;
 BEGIN
-  IF (Props.GetCardinals (c^.window, Atoms.NetWmStrutPartial, XA_CARDINAL,
-                          s) < 4) AND
-     (Props.GetCardinals (c^.window, Atoms.NetWmStrut, XA_CARDINAL, s) < 4)
+  IF Props.GetCardinals (c^.window, Atoms.NetWmStrutPartial, XA_CARDINAL,
+                         s) < 12
   THEN
-    s[0] := 0 ; s[1] := 0 ; s[2] := 0 ; s[3] := 0
-  END ;
-  FOR i := 0 TO 3 DO
-    (* refuse struts that would swallow the screen *)
-    IF s[i] > VAL (LONGCARD, height DIV 2)
+    IF Props.GetCardinals (c^.window, Atoms.NetWmStrut, XA_CARDINAL, s) < 4
     THEN
-      c^.strut[i] := 0
+      s[0] := 0 ; s[1] := 0 ; s[2] := 0 ; s[3] := 0
+    END ;
+    (* a plain strut spans its whole edge *)
+    FOR i := 4 TO 10 BY 2 DO
+      s[i] := 0 ;
+      s[i + 1] := Whole
+    END
+  END ;
+  FOR i := 0 TO 11 DO
+    IF s[i] > VAL (LONGCARD, Whole)
+    THEN
+      c^.strut[i] := Whole
     ELSE
       c^.strut[i] := VAL (INTEGER, s[i])
     END
   END
 END ReadStrut ;
 
-PROCEDURE UpdateWorkarea ;
+(* do the ranges first..last and from..from+size-1 overlap *)
+PROCEDURE Overlaps (first, last, from, size: INTEGER) : BOOLEAN ;
+BEGIN
+  RETURN (first <= last) AND (first < from + size) AND (last >= from)
+END Overlaps ;
+
+(* m less the edges docks reserve on it; a strut that would take half of
+   the monitor or more is refused *)
+PROCEDURE MonitorWork (VAR m: Rect; VAR r: Rect) ;
+VAR
+  c: Client ;
+  left, right, top, bottom, edge: INTEGER ;
+BEGIN
+  left := m.x ; right := m.x + m.width ;
+  top := m.y ; bottom := m.y + m.height ;
+  c := Clients.first ;
+  WHILE c # NIL DO
+    IF c^.kind = Dock
+    THEN
+      edge := c^.strut[0] ;
+      IF (edge > left) AND (edge - m.x < m.width DIV 2) AND
+         Overlaps (c^.strut[4], c^.strut[5], m.y, m.height)
+      THEN
+        left := edge
+      END ;
+      edge := width - c^.strut[1] ;
+      IF (c^.strut[1] > 0) AND (edge < right) AND
+         (m.x + m.width - edge < m.width DIV 2) AND
+         Overlaps (c^.strut[6], c^.strut[7], m.y, m.height)
+      THEN
+        right := edge
+      END ;
+      edge := c^.strut[2] ;
+      IF (edge > top) AND (edge - m.y < m.height DIV 2) AND
+         Overlaps (c^.strut[8], c^.strut[9], m.x, m.width)
+      THEN
+        top := edge
+      END ;
+      edge := height - c^.strut[3] ;
+      IF (c^.strut[3] > 0) AND (edge < bottom) AND
+         (m.y + m.height - edge < m.height DIV 2) AND
+         Overlaps (c^.strut[10], c^.strut[11], m.x, m.width)
+      THEN
+        bottom := edge
+      END
+    END ;
+    c := c^.next
+  END ;
+  r.x := left ;
+  r.y := top ;
+  r.width := right - left ;
+  r.height := bottom - top
+END MonitorWork ;
+
+(* the whole root less every strut, as _NET_WORKAREA has it *)
+PROCEDURE RootWork (VAR r: Rect) ;
 VAR
   c: Client ;
   left, right, top, bottom: INTEGER ;
@@ -394,31 +462,66 @@ BEGIN
   left := 0 ; right := 0 ; top := 0 ; bottom := 0 ;
   c := Clients.first ;
   WHILE c # NIL DO
+    (* struts that would swallow the screen are refused *)
     IF c^.kind = Dock
     THEN
-      IF c^.strut[0] > left THEN left := c^.strut[0] END ;
-      IF c^.strut[1] > right THEN right := c^.strut[1] END ;
-      IF c^.strut[2] > top THEN top := c^.strut[2] END ;
-      IF c^.strut[3] > bottom THEN bottom := c^.strut[3] END
+      IF (c^.strut[0] > left) AND (c^.strut[0] <= width DIV 2)
+      THEN left := c^.strut[0] END ;
+      IF (c^.strut[1] > right) AND (c^.strut[1] <= width DIV 2)
+      THEN right := c^.strut[1] END ;
+      IF (c^.strut[2] > top) AND (c^.strut[2] <= height DIV 2)
+      THEN top := c^.strut[2] END ;
+      IF (c^.strut[3] > bottom) AND (c^.strut[3] <= height DIV 2)
+      THEN bottom := c^.strut[3] END
     END ;
     c := c^.next
   END ;
-  IF (left = workX) AND (top = workY) AND
-     (width - left - right = workWidth) AND (height - top - bottom = workHeight)
+  r.x := left ;
+  r.y := top ;
+  r.width := width - left - right ;
+  r.height := height - top - bottom
+END RootWork ;
+
+PROCEDURE SameRect (VAR a, b: Rect) : BOOLEAN ;
+BEGIN
+  RETURN (a.x = b.x) AND (a.y = b.y) AND (a.width = b.width) AND
+         (a.height = b.height)
+END SameRect ;
+
+PROCEDURE UpdateWorkarea ;
+VAR
+  c: Client ;
+  r: Rect ;
+  i: INTEGER ;
+  same: BOOLEAN ;
+BEGIN
+  same := workCount = monitorCount ;
+  FOR i := 0 TO monitorCount - 1 DO
+    MonitorWork (monitors[i], r) ;
+    IF same AND NOT SameRect (r, work[i]) THEN same := FALSE END ;
+    work[i] := r
+  END ;
+  workCount := monitorCount ;
+  RootWork (r) ;
+  IF NOT SameRect (r, area)
+  THEN
+    area := r ;
+    Ewmh.SetWorkarea (desktopCount, area.x, area.y, area.width, area.height)
+  END ;
+  IF same
   THEN
     RETURN
   END ;
-  workX := left ;
-  workY := top ;
-  workWidth := width - left - right ;
-  workHeight := height - top - bottom ;
-  Ewmh.SetWorkarea (desktopCount, workX, workY, workWidth, workHeight) ;
-  (* keep windows clear of a panel that appeared or changed size *)
+  (* keep windows clear of a panel that appeared and on monitors that
+     still exist *)
   c := Clients.first ;
   WHILE c # NIL DO
-    IF Reparented (c) AND NOT c^.fullscreen
+    IF Reparented (c)
     THEN
-      IF c^.maximized
+      IF c^.fullscreen
+      THEN
+        FullscreenGeometry (c)
+      ELSIF c^.maximized
       THEN
         MaximizedGeometry (c)
       ELSE
@@ -431,39 +534,64 @@ BEGIN
   END
 END UpdateWorkarea ;
 
-(* keep the frame inside the work area, shrinking it if needed *)
+(* the monitor under the middle of c's frame *)
+PROCEDURE MonitorOf (c: Client) : INTEGER ;
+BEGIN
+  RETURN MonitorAt (c^.x + (c^.width + Frames.ExtraWidth (c)) DIV 2,
+                    c^.y + (c^.height + Frames.ExtraHeight (c)) DIV 2)
+END MonitorOf ;
+
+(* keep the frame inside the work area of its monitor, shrinking it if
+   needed *)
 PROCEDURE Fit (c: Client) ;
 VAR
   w, h: INTEGER ;
+  r: Rect ;
 BEGIN
-  IF c^.width + Frames.ExtraWidth (c) > workWidth
+  r := work[MonitorOf (c)] ;
+  IF c^.width + Frames.ExtraWidth (c) > r.width
   THEN
-    c^.width := workWidth - Frames.ExtraWidth (c)
+    c^.width := r.width - Frames.ExtraWidth (c)
   END ;
-  IF c^.height + Frames.ExtraHeight (c) > workHeight
+  IF c^.height + Frames.ExtraHeight (c) > r.height
   THEN
-    c^.height := workHeight - Frames.ExtraHeight (c)
+    c^.height := r.height - Frames.ExtraHeight (c)
   END ;
   w := c^.width ;
   h := c^.height ;
   Frames.Constrain (c, w, h) ;
   c^.width := w ;
   c^.height := h ;
-  IF c^.x + c^.width + Frames.ExtraWidth (c) > workX + workWidth
+  IF c^.x + c^.width + Frames.ExtraWidth (c) > r.x + r.width
   THEN
-    c^.x := workX + workWidth - c^.width - Frames.ExtraWidth (c)
+    c^.x := r.x + r.width - c^.width - Frames.ExtraWidth (c)
   END ;
-  IF c^.y + c^.height + Frames.ExtraHeight (c) > workY + workHeight
+  IF c^.y + c^.height + Frames.ExtraHeight (c) > r.y + r.height
   THEN
-    c^.y := workY + workHeight - c^.height - Frames.ExtraHeight (c)
+    c^.y := r.y + r.height - c^.height - Frames.ExtraHeight (c)
   END ;
-  IF c^.x < workX THEN c^.x := workX END ;
-  IF c^.y < workY THEN c^.y := workY END
+  IF c^.x < r.x THEN c^.x := r.x END ;
+  IF c^.y < r.y THEN c^.y := r.y END
 END Fit ;
+
+(* the monitor the pointer is on, where new windows open *)
+PROCEDURE PointerMonitor () : INTEGER ;
+VAR
+  rootRet, child: Window ;
+  rx, ry, wx, wy: INTEGER ;
+  buttons: CARDINAL ;
+BEGIN
+  IF XQueryPointer (dpy, root, rootRet, child, rx, ry, wx, wy, buttons) = 0
+  THEN
+    RETURN XServer.primary
+  END ;
+  RETURN MonitorAt (rx, ry)
+END PointerMonitor ;
 
 PROCEDURE Place (c: Client) ;
 VAR
   parent: Client ;
+  r: Rect ;
 BEGIN
   parent := NIL ;
   IF c^.transientFor # None
@@ -478,8 +606,9 @@ BEGIN
                          c^.height - Frames.ExtraHeight (c)) DIV 2
   ELSIF NOT (scanning OR UserPositioned (c))
   THEN
-    c^.x := workX + CascadeStep + cascade * CascadeStep ;
-    c^.y := workY + CascadeStep + cascade * CascadeStep ;
+    r := work[PointerMonitor ()] ;
+    c^.x := r.x + CascadeStep + cascade * CascadeStep ;
+    c^.y := r.y + CascadeStep + cascade * CascadeStep ;
     cascade := (cascade + 1) MOD 8
   END ;
   Fit (c)
@@ -765,22 +894,42 @@ BEGIN
     c^.x := c^.savedX ;
     c^.y := c^.savedY ;
     c^.width := c^.savedWidth ;
-    c^.height := c^.savedHeight
+    c^.height := c^.savedHeight ;
+    (* the monitor it came from may be gone *)
+    IF NOT XServer.OnScreen (c^.x + (c^.width + Frames.ExtraWidth (c)) DIV 2,
+                             c^.y + (c^.height + Frames.ExtraHeight (c)) DIV 2)
+    THEN
+      Fit (c)
+    END
   END
 END RestoreGeometry ;
 
 PROCEDURE MaximizedGeometry (c: Client) ;
 VAR
   w, h: INTEGER ;
+  r: Rect ;
 BEGIN
-  w := workWidth - Frames.ExtraWidth (c) ;
-  h := workHeight - Frames.ExtraHeight (c) ;
+  r := work[MonitorOf (c)] ;
+  w := r.width - Frames.ExtraWidth (c) ;
+  h := r.height - Frames.ExtraHeight (c) ;
   Frames.Constrain (c, w, h) ;
   c^.width := w ;
   c^.height := h ;
-  c^.x := workX ;
-  c^.y := workY
+  c^.x := r.x ;
+  c^.y := r.y
 END MaximizedGeometry ;
+
+(* c covers its whole monitor; the frame has no extents then *)
+PROCEDURE FullscreenGeometry (c: Client) ;
+VAR
+  r: Rect ;
+BEGIN
+  r := monitors[MonitorOf (c)] ;
+  c^.x := r.x ;
+  c^.y := r.y ;
+  c^.width := r.width ;
+  c^.height := r.height
+END FullscreenGeometry ;
 
 PROCEDURE SetMaximized (c: Client; on: BOOLEAN) ;
 BEGIN
@@ -816,11 +965,9 @@ BEGIN
     THEN
       SaveGeometry (c)
     END ;
-    c^.fullscreen := TRUE ;
-    c^.x := 0 ;
-    c^.y := 0 ;
-    c^.width := width ;
-    c^.height := height
+    (* the monitor is picked while the frame still has its extents *)
+    FullscreenGeometry (c) ;
+    c^.fullscreen := TRUE
   ELSE
     c^.fullscreen := FALSE ;
     IF c^.maximized
@@ -973,7 +1120,7 @@ END StartDrag ;
 PROCEDURE DragMoved (VAR e: Event) ;
 VAR
   c: Client ;
-  dx, dy, w, h: INTEGER ;
+  dx, dy, w, h, m: INTEGER ;
   north, south, east, west: BOOLEAN ;
 BEGIN
   c := dragClient ;
@@ -989,9 +1136,13 @@ BEGIN
     DragMove:
       c^.x := origX + dx ;
       c^.y := origY + dy ;
-      (* the title bar must stay reachable *)
-      IF c^.y < workY THEN c^.y := workY END ;
-      IF c^.y > height - Frames.Top (c) THEN c^.y := height - Frames.Top (c) END ;
+      (* the title bar must stay reachable on the monitor under the pointer *)
+      m := MonitorAt (e.xRoot, e.yRoot) ;
+      IF c^.y < work[m].y THEN c^.y := work[m].y END ;
+      IF c^.y > monitors[m].y + monitors[m].height - Frames.Top (c)
+      THEN
+        c^.y := monitors[m].y + monitors[m].height - Frames.Top (c)
+      END ;
       Frames.Apply (c) |
     DragResize:
       north := (dragPart = Frames.EdgeN) OR (dragPart = Frames.EdgeNE) OR
@@ -1300,6 +1451,8 @@ BEGIN
     Keys.GotoDesktop: SwitchDesktop (arg) |
     Keys.SendNext: SendAndFollow (1) |
     Keys.SendPrev: SendAndFollow (-1) |
+    Keys.MonitorNext: SendToMonitor (1) |
+    Keys.MonitorPrev: SendToMonitor (-1) |
     Keys.OpenLauncher: Desktop.Launch (Desktop.Launcher) |
     Keys.OpenTerminal: Desktop.Launch (Desktop.Terminal) |
     Keys.OpenFiles: Desktop.Launch (Desktop.Files) |
@@ -1583,22 +1736,83 @@ BEGIN
   END
 END OnExpose ;
 
-(* the root changed size, for example through xrandr *)
+(* the root or the monitors changed, for example through xrandr *)
 PROCEDURE OnRootConfigure (VAR e: Event) ;
+VAR
+  old: XServer.Monitors ;
+  oldCount, oldWidth, oldHeight, i: INTEGER ;
+  same: BOOLEAN ;
 BEGIN
-  IF (e.window # root) OR ((e.width = width) AND (e.height = height))
+  IF e.window # root
   THEN
     RETURN
   END ;
-  width := e.width ;
-  height := e.height ;
+  old := monitors ;
+  oldCount := monitorCount ;
+  oldWidth := width ;
+  oldHeight := height ;
+  XServer.UpdateMonitors ;
+  same := (oldCount = monitorCount) AND (oldWidth = width) AND
+          (oldHeight = height) ;
+  FOR i := 0 TO monitorCount - 1 DO
+    IF same AND NOT SameRect (old[i], monitors[i]) THEN same := FALSE END
+  END ;
+  IF same
+  THEN
+    RETURN
+  END ;
   Ewmh.SetDesktops (desktopCount, currentDesktop) ;
-  workWidth := -1 ;
+  workCount := 0 ;
   UpdateWorkarea ;
-  (* the wallpaper is scaled to the old size *)
+  (* the wallpaper is laid out for the old monitors *)
   Desktop.Release ;
   Desktop.Paint
 END OnRootConfigure ;
+
+(* move c and its dialogs by dx, dy, then settle them on their monitor *)
+PROCEDURE Shift (c: Client; dx, dy: INTEGER) ;
+VAR
+  t: Client ;
+BEGIN
+  INC (c^.x, dx) ;
+  INC (c^.y, dy) ;
+  INC (c^.savedX, dx) ;
+  INC (c^.savedY, dy) ;
+  IF c^.fullscreen
+  THEN
+    FullscreenGeometry (c)
+  ELSIF c^.maximized
+  THEN
+    MaximizedGeometry (c)
+  ELSE
+    Fit (c)
+  END ;
+  Frames.Apply (c) ;
+  Frames.Draw (c, c = focused) ;
+  t := Clients.first ;
+  WHILE t # NIL DO
+    IF (t^.transientFor = c^.window) AND (t # c) AND Reparented (t)
+    THEN
+      Shift (t, dx, dy)
+    END ;
+    t := t^.next
+  END
+END Shift ;
+
+(* move the focused window to the next monitor, wrapping at either end *)
+PROCEDURE SendToMonitor (step: INTEGER) ;
+VAR
+  m, n: INTEGER ;
+BEGIN
+  IF (focused = NIL) OR (NOT Reparented (focused)) OR (monitorCount < 2)
+  THEN
+    RETURN
+  END ;
+  m := MonitorOf (focused) ;
+  n := (m + step + monitorCount) MOD monitorCount ;
+  (* keep the same spot relative to the work area *)
+  Shift (focused, work[n].x - work[m].x, work[n].y - work[m].y)
+END SendToMonitor ;
 
 PROCEDURE Handle (VAR e: Event) ;
 BEGIN
@@ -1741,6 +1955,8 @@ BEGIN
   END ;
   SetupDesktops ;
   Ewmh.Setup ;
+  XServer.WatchMonitors ;
+  XServer.UpdateMonitors ;
   UpdateWorkarea ;
   CreateCursors ;
   IF XDefineCursor (dpy, root, cursors[Frames.Nowhere]) = 0 THEN END ;
@@ -1773,10 +1989,11 @@ END Stop ;
 BEGIN
   quit := FALSE ;
   focused := NIL ;
-  workX := 0 ;
-  workY := 0 ;
-  workWidth := -1 ;
-  workHeight := -1 ;
+  workCount := 0 ;
+  area.x := 0 ;
+  area.y := 0 ;
+  area.width := -1 ;
+  area.height := -1 ;
   currentDesktop := 0 ;
   desktopCount := 1 ;
   cascade := 0 ;

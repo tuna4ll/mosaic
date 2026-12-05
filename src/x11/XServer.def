@@ -4,7 +4,13 @@ DEFINITION MODULE XServer ;
 
 FROM SYSTEM IMPORT ADDRESS ;
 FROM Xlib IMPORT Display, Window ;
-FROM XGlue IMPORT Event ;
+FROM XGlue IMPORT Event, Rect ;
+
+CONST
+  MaxMonitors = 16 ;
+
+TYPE
+  Monitors = ARRAY [0..MaxMonitors - 1] OF Rect ;
 
 VAR
   dpy: Display ;
@@ -14,6 +20,9 @@ VAR
   visual: ADDRESS ;
   colormap: LONGCARD ;
   depth: INTEGER ;
+  (* sorted left to right; primary indexes the primary monitor *)
+  monitors: Monitors ;
+  monitorCount, primary: INTEGER ;
 
 PROCEDURE Open () : BOOLEAN ;
 PROCEDURE Close ;
@@ -22,5 +31,17 @@ PROCEDURE Close ;
 PROCEDURE WaitEvent (timeoutMs: INTEGER) : BOOLEAN ;
 
 PROCEDURE NextEvent (VAR e: Event) : BOOLEAN ;
+
+(* reread the root size and the monitors *)
+PROCEDURE UpdateMonitors ;
+
+(* report monitor changes as a ConfigureNotify on root *)
+PROCEDURE WatchMonitors ;
+
+(* the monitor holding x, y, or else the nearest one *)
+PROCEDURE MonitorAt (x, y: INTEGER) : INTEGER ;
+
+(* is x, y on some monitor *)
+PROCEDURE OnScreen (x, y: INTEGER) : BOOLEAN ;
 
 END XServer.

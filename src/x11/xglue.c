@@ -5,6 +5,7 @@
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
 #include <X11/keysym.h>
+#include <X11/extensions/Xrandr.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -133,6 +134,8 @@ static void decode(XEvent *e, mx_event *m)
 	}
 }
 
+static int rr_event_base = -1;
+
 /* returns 0 when the event was consumed by the input method */
 int mx_next_event(Display *dpy, mx_event *m)
 {
@@ -141,8 +144,79 @@ int mx_next_event(Display *dpy, mx_event *m)
 	XNextEvent(dpy, &e);
 	if (XFilterEvent(&e, None))
 		return 0;
+	if (rr_event_base >= 0 && (e.type == rr_event_base + RRScreenChangeNotify ||
+				   e.type == rr_event_base + RRNotify)) {
+		/* the monitors changed: report it as a root ConfigureNotify */
+		XRRUpdateConfiguration(&e);
+		memset(m, 0, sizeof *m);
+		m->type = ConfigureNotify;
+		m->window = e.xany.window;
+		return 1;
+	}
 	decode(&e, m);
 	return 1;
+}
+
+/* fills out with up to max monitors as x, y, width, height, sorted left to
+   right then top to bottom; the whole root when randr 1.5 is missing */
+int mx_monitors(Display *dpy, Window root, int *out, int max, int *primary,
+		int *root_width, int *root_height)
+{
+	XRRMonitorInfo *mons = NULL;
+	Window r;
+	int x, y, ev, err, major = 0, minor = 0, n = 0, count = 0, i, j;
+	unsigned int w, h, bw, depth;
+
+	*root_width = DisplayWidth(dpy, DefaultScreen(dpy));
+	*root_height = DisplayHeight(dpy, DefaultScreen(dpy));
+	if (XGetGeometry(dpy, root, &r, &x, &y, &w, &h, &bw, &depth)) {
+		*root_width = w;
+		*root_height = h;
+	}
+	*primary = 0;
+	if (XRRQueryExtension(dpy, &ev, &err) &&
+	    XRRQueryVersion(dpy, &major, &minor) &&
+	    (major > 1 || (major == 1 && minor >= 5)))
+		mons = XRRGetMonitors(dpy, root, True, &n);
+	for (i = 0; i < n && count < max; i++) {
+		int m[4] = { mons[i].x, mons[i].y, mons[i].width, mons[i].height };
+
+		if (m[2] <= 0 || m[3] <= 0)
+			continue;
+		if (mons[i].primary)
+			*primary = -1 - count;	/* resolved to its sorted slot below */
+		for (j = count; j > 0 && (out[4 * (j - 1)] > m[0] ||
+		     (out[4 * (j - 1)] == m[0] && out[4 * (j - 1) + 1] > m[1])); j--) {
+			memcpy(&out[4 * j], &out[4 * (j - 1)], sizeof m);
+			if (*primary == j - 1)
+				*primary = j;
+		}
+		memcpy(&out[4 * j], m, sizeof m);
+		if (*primary == -1 - count)
+			*primary = j;
+		count++;
+	}
+	if (mons)
+		XRRFreeMonitors(mons);
+	if (count == 0) {
+		out[0] = 0; out[1] = 0;
+		out[2] = *root_width; out[3] = *root_height;
+		count = 1;
+	}
+	return count;
+}
+
+/* ask randr to announce monitor changes on root */
+void mx_watch_monitors(Display *dpy, Window root)
+{
+	int err;
+
+	if (!XRRQueryExtension(dpy, &rr_event_base, &err)) {
+		rr_event_base = -1;
+		return;
+	}
+	XRRSelectInput(dpy, root, RRScreenChangeNotifyMask |
+		       RRCrtcChangeNotifyMask | RROutputChangeNotifyMask);
 }
 
 /* fold queued pointer motion for one window into the newest event */

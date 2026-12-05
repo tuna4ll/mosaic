@@ -7,7 +7,7 @@ FROM Xlib IMPORT XMapWindow, XMoveResizeWindow, XSelectInput, Expose,
                  ButtonPress, ConfigureNotify, PropertyChangeMask,
                  StructureNotifyMask, XA_CARDINAL ;
 FROM XGlue IMPORT Event, mx_set_input_hint ;
-FROM XServer IMPORT dpy, root, width ;
+FROM XServer IMPORT dpy, root, height, monitors, primary ;
 FROM Posix IMPORT mx_watch_signals, mx_take_signal, mx_init_locale,
                   mx_format_time ;
 FROM libc IMPORT exit, time ;
@@ -34,7 +34,8 @@ TYPE
 
 VAR
   panel: Win.Handle ;
-  height: INTEGER ;
+  (* where the bar sits on the root *)
+  barX, barY, barWidth, barHeight: INTEGER ;
   zones: ARRAY [0..ZoneLimit - 1] OF Zone ;
   zoneCount: INTEGER ;
   clockText: ARRAY [0..63] OF CHAR ;
@@ -94,7 +95,7 @@ BEGIN
     INC (x, w)
   END ;
   INC (x, Gap + 4) ;
-  right := width - Gap ;
+  right := barWidth - Gap ;
   w := Gfx.TextWidth ("Session", FALSE) + 20 ;
   DEC (right, w) ;
   AddZone (SessionZone, right, w, 0) ;
@@ -164,12 +165,12 @@ VAR
   ink: Gfx.Color ;
 BEGIN
   y := 3 ;
-  h := height - 6 ;
-  ty := (height - Gfx.lineHeight) DIV 2 ;
+  h := barHeight - 6 ;
+  ty := (barHeight - Gfx.lineHeight) DIV 2 ;
   CASE z.kind OF
     LauncherZone:
       Gfx.Button (s, z.x, y, z.w, h, down) ;
-      DrawMark (s, z.x + 7, (height - 11) DIV 2) ;
+      DrawMark (s, z.x + 7, (barHeight - 11) DIV 2) ;
       Gfx.Text (s, z.x + 23, ty, "Mosaic", Gfx.Ink, TRUE) |
     DesktopZone:
       IF z.index = Tasks.current
@@ -236,17 +237,17 @@ VAR
 BEGIN
   Layout ;
   s := panel^.surface ;
-  Gfx.Fill (s, 0, 0, panel^.width, height, Gfx.Face) ;
+  Gfx.Fill (s, 0, 0, panel^.width, barHeight, Gfx.Face) ;
   (* the dark edge faces the windows *)
   IF atBottom
   THEN
     Gfx.Line (s, 0, 0, panel^.width - 1, 0, Gfx.Dark) ;
     Gfx.Line (s, 0, 1, panel^.width - 1, 1, Gfx.Light) ;
-    Gfx.Line (s, 0, height - 1, panel^.width - 1, height - 1, Gfx.Shadow)
+    Gfx.Line (s, 0, barHeight - 1, panel^.width - 1, barHeight - 1, Gfx.Shadow)
   ELSE
     Gfx.Line (s, 0, 0, panel^.width - 1, 0, Gfx.Light) ;
-    Gfx.Line (s, 0, height - 2, panel^.width - 1, height - 2, Gfx.Shadow) ;
-    Gfx.Line (s, 0, height - 1, panel^.width - 1, height - 1, Gfx.Dark)
+    Gfx.Line (s, 0, barHeight - 2, panel^.width - 1, barHeight - 2, Gfx.Shadow) ;
+    Gfx.Line (s, 0, barHeight - 1, panel^.width - 1, barHeight - 1, Gfx.Dark)
   END ;
   FOR i := 0 TO zoneCount - 1 DO
     DrawZone (s, zones[i], i = pressed)
@@ -272,9 +273,9 @@ PROCEDURE OpenMenu (VAR m: Menu.Menu; x: INTEGER; VAR e: Event) : INTEGER ;
 BEGIN
   IF atBottom
   THEN
-    RETURN Menu.PopupAbove (m, x, XServer.height - height, e.time, Dispatch)
+    RETURN Menu.PopupAbove (m, barX + x, barY, e.time, Dispatch)
   END ;
-  RETURN Menu.Popup (m, x, height, e.time, Dispatch)
+  RETURN Menu.Popup (m, barX + x, barY + barHeight, e.time, Dispatch)
 END OpenMenu ;
 
 PROCEDURE Launch (name: ARRAY OF CHAR) ;
@@ -459,9 +460,8 @@ BEGIN
     END
   ELSIF (e.window = root) AND (e.type = ConfigureNotify)
   THEN
-    (* the screen changed size; a bottom bar follows the new height *)
-    width := e.width ;
-    XServer.height := e.height ;
+    (* the screen or the monitors changed; follow the primary one *)
+    XServer.UpdateMonitors ;
     Place
   ELSIF Tray.Handle (e) OR Tasks.Changed (e)
   THEN
@@ -469,23 +469,30 @@ BEGIN
   END
 END Dispatch ;
 
+(* along the top or bottom of the primary monitor, reserving that strip;
+   struts count from the root's edges, so they cover any gap to it *)
 PROCEDURE Place ;
 VAR
   strut: ARRAY [0..11] OF LONGCARD ;
   i: CARDINAL ;
 BEGIN
   FOR i := 0 TO 11 DO strut[i] := 0 END ;
+  barX := monitors[primary].x ;
+  barWidth := monitors[primary].width ;
   IF atBottom
   THEN
-    IF XMoveResizeWindow (dpy, panel^.window, 0, XServer.height - height,
-                          width, height) = 0 THEN END ;
-    strut[3] := height ;
-    strut[11] := width - 1
+    barY := monitors[primary].y + monitors[primary].height - barHeight ;
+    strut[3] := height - barY ;
+    strut[10] := barX ;
+    strut[11] := barX + barWidth - 1
   ELSE
-    IF XMoveResizeWindow (dpy, panel^.window, 0, 0, width, height) = 0 THEN END ;
-    strut[2] := height ;
-    strut[9] := width - 1
+    barY := monitors[primary].y ;
+    strut[2] := barY + barHeight ;
+    strut[8] := barX ;
+    strut[9] := barX + barWidth - 1
   END ;
+  IF XMoveResizeWindow (dpy, panel^.window, barX, barY, barWidth,
+                        barHeight) = 0 THEN END ;
   Props.SetCardinals (panel^.window, Atoms.NetWmStrut, XA_CARDINAL, strut, 4) ;
   Props.SetCardinals (panel^.window, Atoms.NetWmStrutPartial, XA_CARDINAL,
                       strut, 12)
@@ -522,18 +529,21 @@ BEGIN
   clockText[0] := 0C ;
   IF UpdateClock () THEN END ;
   pressed := -1 ;
-  height := Gfx.lineHeight + 14 ;
-  panel := Win.Create ("Mosaic Panel", "mosaic-panel", width, height, 0, 0) ;
+  barHeight := Gfx.lineHeight + 14 ;
+  barWidth := monitors[primary].width ;
+  panel := Win.Create ("Mosaic Panel", "mosaic-panel", barWidth, barHeight,
+                       0, 0) ;
   Win.SetType (panel, Atoms.NetWmWindowTypeDock) ;
   mx_set_input_hint (dpy, panel^.window, 0) ;
   Props.SetCardinal (panel^.window, Atoms.NetWmDesktop, XA_CARDINAL,
                      0FFFFFFFFH) ;
   Place ;
-  Tray.Init (panel^.window, height - 10) ;
+  Tray.Init (panel^.window, barHeight - 10) ;
   (* select before reading so no change slips between the two *)
   IF XSelectInput (dpy, root, PropertyChangeMask + StructureNotifyMask) = 0
   THEN
   END ;
+  XServer.WatchMonitors ;
   Tasks.Init (panel^.window) ;
   IF XMapWindow (dpy, panel^.window) = 0 THEN END ;
   running := TRUE ;
