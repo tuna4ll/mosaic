@@ -119,6 +119,35 @@ BEGIN
   INC (n)
 END Put ;
 
+(* a dialog floats with its pinned owner, or it would open behind it *)
+PROCEDURE OnTop (c: Client) : BOOLEAN ;
+VAR
+  parent: Client ;
+BEGIN
+  IF c^.above OR (c^.transientFor = None)
+  THEN
+    RETURN c^.above
+  END ;
+  parent := Clients.Find (c^.transientFor) ;
+  RETURN (parent # NIL) AND parent^.above
+END OnTop ;
+
+(* the normal windows and dialogs whose OnTop is top *)
+PROCEDURE PutLayer (list: Longs; VAR n: CARDINAL; top: BOOLEAN) ;
+VAR
+  c: Client ;
+BEGIN
+  c := Clients.stackTop ;
+  WHILE c # NIL DO
+    IF ((c^.kind = Normal) OR (c^.kind = Dialog)) AND
+       NOT ((c = focused) AND c^.fullscreen) AND (OnTop (c) = top)
+    THEN
+      Put (list, n, c)
+    END ;
+    c := c^.stackNext
+  END
+END PutLayer ;
+
 PROCEDURE Restack ;
 VAR
   list: Longs ;
@@ -141,15 +170,8 @@ BEGIN
     IF c^.kind = Dock THEN Put (list, n, c) END ;
     c := c^.stackNext
   END ;
-  c := Clients.stackTop ;
-  WHILE c # NIL DO
-    IF ((c^.kind = Normal) OR (c^.kind = Dialog)) AND
-       NOT ((c = focused) AND c^.fullscreen)
-    THEN
-      Put (list, n, c)
-    END ;
-    c := c^.stackNext
-  END ;
+  PutLayer (list, n, TRUE) ;
+  PutLayer (list, n, FALSE) ;
   c := Clients.stackTop ;
   WHILE c # NIL DO
     IF c^.kind = DesktopKind THEN Put (list, n, c) END ;
@@ -984,6 +1006,18 @@ BEGIN
   Restack
 END SetFullscreen ;
 
+(* keep c over the other windows, but under the panel *)
+PROCEDURE SetAbove (c: Client; on: BOOLEAN) ;
+BEGIN
+  IF (NOT Reparented (c)) OR (c^.above = on)
+  THEN
+    RETURN
+  END ;
+  c^.above := on ;
+  Ewmh.SetClientState (c) ;
+  Restack
+END SetAbove ;
+
 PROCEDURE Wanted (action: LONGINT; current: BOOLEAN) : BOOLEAN ;
 BEGIN
   CASE action OF
@@ -1025,6 +1059,9 @@ BEGIN
   ELSIF prop = Atoms.NetWmStateSkipPager
   THEN
     c^.skipPager := Wanted (action, c^.skipPager)
+  ELSIF prop = Atoms.NetWmStateAbove
+  THEN
+    SetAbove (c, Wanted (action, c^.above))
   END
 END ChangeState ;
 
@@ -1446,6 +1483,8 @@ BEGIN
       IF focused # NIL THEN SetMaximized (focused, NOT focused^.maximized) END |
     Keys.FullscreenWindow:
       IF focused # NIL THEN SetFullscreen (focused, NOT focused^.fullscreen) END |
+    Keys.ToggleAbove:
+      IF focused # NIL THEN SetAbove (focused, NOT focused^.above) END |
     Keys.DesktopNext: SwitchDesktop (Neighbour (1)) |
     Keys.DesktopPrev: SwitchDesktop (Neighbour (-1)) |
     Keys.GotoDesktop: SwitchDesktop (arg) |

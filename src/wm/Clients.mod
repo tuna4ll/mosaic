@@ -30,6 +30,7 @@ BEGIN
   c^.strut[0] := 0 ; c^.strut[1] := 0 ; c^.strut[2] := 0 ; c^.strut[3] := 0 ;
   c^.skipTaskbar := FALSE ;
   c^.skipPager := FALSE ;
+  c^.above := FALSE ;
   c^.next := NIL ;
   (* keep management order for _NET_CLIENT_LIST *)
   IF first = NIL

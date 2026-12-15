@@ -339,8 +339,9 @@ BEGIN
     Menu.Add (m, "Minimize", TRUE)
   END ;
   Menu.Add (m, "Maximize", TRUE) ;
+  Menu.AddChecked (m, "Always on Top", t.above) ;
   Menu.AddSeparator (m) ;
-  moveFirst := 3 ;
+  moveFirst := 4 ;
   FOR i := 0 TO Tasks.desktops - 1 DO
     label := "Move to " ;
     IF Str.Append (Tasks.names[i], label) THEN END ;
@@ -355,6 +356,9 @@ BEGIN
   ELSIF choice = 1
   THEN
     Tasks.ToggleMaximize (t.window)
+  ELSIF choice = 2
+  THEN
+    Tasks.ToggleAbove (t.window)
   ELSIF (choice >= moveFirst) AND (choice < moveFirst + Tasks.desktops)
   THEN
     Tasks.SendTo (t.window, choice - moveFirst)

@@ -16,6 +16,7 @@ CONST
   XKF2 = 0FFBFH ;
   XKF3 = 0FFC0H ;
   XKF4 = 0FFC1H ;
+  XKF8 = 0FFC5H ;
   XKF9 = 0FFC6H ;
   XKF10 = 0FFC7H ;
   XKF11 = 0FFC8H ;
@@ -160,6 +161,7 @@ BEGIN
   Bind (XKTab, Mod1Mask, CycleNext, 0) ;
   Bind (XKTab, Mod1Mask + ShiftMask, CyclePrev, 0) ;
   Bind (XKF4, Mod1Mask, CloseWindow, 0) ;
+  Bind (XKF8, Mod1Mask, ToggleAbove, 0) ;
   Bind (XKF9, Mod1Mask, MinimizeWindow, 0) ;
   Bind (XKF10, Mod1Mask, MaximizeWindow, 0) ;
   Bind (XKF11, Mod1Mask, FullscreenWindow, 0) ;
