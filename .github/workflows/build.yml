@@ -1,0 +1,20 @@
+name: build
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # same image and flags as release.yml, so a pull request cannot break a release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y gm2 make pkg-config libx11-dev libxft-dev libxrandr-dev libimlib2-dev
+
+      - name: build
+        run: make -j"$(nproc)" DEPFLAGS= LDFLAGS="-static-libgm2 -static-libstdc++ -static-libgcc"
