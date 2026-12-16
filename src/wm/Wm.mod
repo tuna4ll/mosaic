@@ -260,7 +260,14 @@ BEGIN
   THEN
     SendProtocol (c, Atoms.WmTakeFocus)
   END ;
-  Ewmh.SetActive (c^.window)
+  Ewmh.SetActive (c^.window) ;
+  (* a fullscreen window covers the panel and the rest only while focused *)
+  IF (old # c) AND
+     (c^.fullscreen OR ((old # NIL) AND old^.fullscreen AND
+                        (MonitorOf (old) = MonitorOf (c))))
+  THEN
+    Restack
+  END
 END Focus ;
 
 (* focus the most recently used window still visible here *)
