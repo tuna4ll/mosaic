@@ -89,6 +89,21 @@ BEGIN
   END
 END Release ;
 
+PROCEDURE LaunchTerminal () : INTEGER ;
+VAR
+  a: Args ;
+  path: ARRAY [0..4095] OF CHAR ;
+BEGIN
+  IF NOT Spawn.Terminal (path)
+  THEN
+    Log.Error ("no terminal emulator found; set terminal in mosaicrc") ;
+    RETURN -1
+  END ;
+  Spawn.Clear (a) ;
+  IF NOT Spawn.Add (a, path) THEN RETURN -1 END ;
+  RETURN Spawn.Run (a, "")
+END LaunchTerminal ;
+
 PROCEDURE Launch (p: Program) ;
 VAR
   a: Args ;
@@ -99,11 +114,8 @@ BEGIN
     Launcher: Spawn.Sibling ("mosaic-launcher", path) |
     Files: Spawn.Sibling ("mosaic-files", path) |
     Terminal:
-      IF NOT Spawn.Terminal (path)
-      THEN
-        Log.Error ("no terminal emulator found; set terminal in mosaicrc") ;
-        RETURN
-      END
+      IF LaunchTerminal () > 0 THEN END ;
+      RETURN
   END ;
   IF Spawn.Add (a, path) AND (Spawn.Run (a, "") > 0) THEN END
 END Launch ;

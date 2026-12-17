@@ -20,6 +20,7 @@ CONST
   XKF9 = 0FFC6H ;
   XKF10 = 0FFC7H ;
   XKF11 = 0FFC8H ;
+  XKF12 = 0FFC9H ;
   XKLeft = 0FF51H ;
   XKRight = 0FF53H ;
   XKAltL = 0FFE9H ;
@@ -165,6 +166,7 @@ BEGIN
   Bind (XKF9, Mod1Mask, MinimizeWindow, 0) ;
   Bind (XKF10, Mod1Mask, MaximizeWindow, 0) ;
   Bind (XKF11, Mod1Mask, FullscreenWindow, 0) ;
+  Bind (XKF12, Mod1Mask, DropTerminal, 0) ;
   Bind (XKRight, ControlMask + Mod1Mask, DesktopNext, 0) ;
   Bind (XKLeft, ControlMask + Mod1Mask, DesktopPrev, 0) ;
   Bind (XKRight, ControlMask + Mod1Mask + ShiftMask, SendNext, 0) ;
