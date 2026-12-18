@@ -2038,6 +2038,9 @@ BEGIN
      (current < VAL (LONGCARD, desktopCount))
   THEN
     currentDesktop := VAL (INTEGER, current)
+  ELSIF currentDesktop >= desktopCount
+  THEN
+    currentDesktop := desktopCount - 1
   END ;
   Config.Get ("desktop.names", "", names) ;
   ok := TRUE ;
@@ -2064,6 +2067,35 @@ BEGIN
   END ;
   Ewmh.SetDesktops (desktopCount, currentDesktop)
 END SetupDesktops ;
+
+PROCEDURE Reload ;
+VAR
+  c: Client ;
+BEGIN
+  SetupDesktops ;
+  (* _NET_WORKAREA has an entry per desktop *)
+  area.width := -1 ;
+  UpdateWorkarea ;
+  c := Clients.first ;
+  WHILE c # NIL DO
+    IF c^.desktop >= desktopCount
+    THEN
+      c^.desktop := desktopCount - 1 ;
+      Ewmh.SetClientDesktop (c)
+    END ;
+    IF Reparented (c)
+    THEN
+      Frames.Recolor (c) ;
+      Show (c) ;
+      Frames.Draw (c, c = focused)
+    END ;
+    c := c^.next
+  END ;
+  IF (focused = NIL) OR NOT Visible (focused) THEN FocusFallback END ;
+  Desktop.Release ;
+  Desktop.Paint ;
+  Props.SetCardinal (root, Atoms.MosaicConfig, XA_CARDINAL, 1)
+END Reload ;
 
 PROCEDURE Start () : BOOLEAN ;
 BEGIN

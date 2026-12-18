@@ -6,7 +6,7 @@ FROM Xlib IMPORT Window, Atom, None, CurrentTime, False, NoEventMask,
                  XA_CARDINAL, XInternAtom, XCreateSimpleWindow, XMapWindow,
                  XUnmapWindow, XReparentWindow, XMoveResizeWindow,
                  XSelectInput, XAddToSaveSet, XRemoveFromSaveSet,
-                 XSetSelectionOwner, XGetSelectionOwner ;
+                 XSetSelectionOwner, XGetSelectionOwner, XSetWindowBackground ;
 FROM XGlue IMPORT Event, mx_send_client_message ;
 FROM XServer IMPORT dpy, root, screen ;
 IMPORT Gfx, Props, Str, Log ;
@@ -94,6 +94,17 @@ BEGIN
     IF XMapWindow (dpy, tray) = 0 THEN END
   END
 END Place ;
+
+PROCEDURE Restyle (iconSize: INTEGER) ;
+BEGIN
+  size := iconSize ;
+  IF NOT active THEN RETURN END ;
+  IF XSetWindowBackground (dpy, tray, Gfx.Pixel (Gfx.Face)) = 0 THEN END ;
+  Arrange ;
+  (* Place maps it again, which makes the icons repaint *)
+  IF XUnmapWindow (dpy, tray) = 0 THEN END ;
+  placedW := -1
+END Restyle ;
 
 PROCEDURE Dock (w: Window) ;
 BEGIN

@@ -3,6 +3,10 @@ DEFINITION MODULE Config ;
 (* ~/.config/mosaic/mosaicrc: "key = value" lines, # starts a comment *)
 
 PROCEDURE Load ;
+
+(* true when the file differs from the loaded one and has settled; looks at
+   the disk once a second at most *)
+PROCEDURE Changed () : BOOLEAN ;
 PROCEDURE Get (key, default: ARRAY OF CHAR; VAR value: ARRAY OF CHAR) ;
 PROCEDURE GetInt (key: ARRAY OF CHAR; default, min, max: INTEGER) : INTEGER ;
 

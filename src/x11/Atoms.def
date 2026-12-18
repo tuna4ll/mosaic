@@ -18,7 +18,9 @@ VAR
   NetWmWindowTypeDialog, NetWmWindowTypeSplash, NetWmWindowTypeUtility,
   NetWmWindowTypeNormal, NetWmStrut, NetWmStrutPartial, NetFrameExtents,
   NetRequestFrameExtents, NetWmPid, NetWmMoveresize,
-  MosaicCommand: Atom ;
+  MosaicCommand,
+  (* root property the window manager rewrites after reloading mosaicrc *)
+  MosaicConfig: Atom ;
 
 CONST
   (* data[0] of a _MOSAIC_COMMAND client message sent to the root *)

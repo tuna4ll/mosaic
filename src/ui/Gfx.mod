@@ -15,9 +15,13 @@ IMPORT Config, Str, Log ;
 CONST
   Ellipsis = "…" ;
 
+TYPE
+  Colors = ARRAY Color OF XftColor ;
+  Flags = ARRAY Color OF BOOLEAN ;
+
 VAR
-  colors: ARRAY Color OF XftColor ;
-  allocated: ARRAY Color OF BOOLEAN ;
+  colors: Colors ;
+  allocated: Flags ;
   gc: GC ;
 
 PROCEDURE LoadColor (c: Color; key, default: ARRAY OF CHAR) ;
@@ -83,11 +87,11 @@ BEGIN
     RETURN FALSE
   END ;
   lineHeight := font^.ascent + font^.descent ;
-  gc := XCreateGC (dpy, root, 0, NIL) ;
+  IF gc = NIL THEN gc := XCreateGC (dpy, root, 0, NIL) END ;
   RETURN TRUE
 END Init ;
 
-PROCEDURE Done ;
+PROCEDURE FreeStyle ;
 VAR
   c: Color ;
 BEGIN
@@ -99,7 +103,41 @@ BEGIN
     END
   END ;
   IF font # NIL THEN XftFontClose (dpy, font) ; font := NIL END ;
-  IF bold # NIL THEN XftFontClose (dpy, bold) ; bold := NIL END ;
+  IF bold # NIL THEN XftFontClose (dpy, bold) ; bold := NIL END
+END FreeStyle ;
+
+PROCEDURE Reload ;
+VAR
+  oldColors, newColors: Colors ;
+  oldAllocated, newAllocated: Flags ;
+  oldFont, oldBold, newFont, newBold: XftFontPtr ;
+  ok: BOOLEAN ;
+BEGIN
+  oldColors := colors ; oldAllocated := allocated ;
+  oldFont := font ; oldBold := bold ;
+  ok := Init () ;
+  newColors := colors ; newAllocated := allocated ;
+  newFont := font ; newBold := bold ;
+  (* free the set that lost *)
+  IF ok
+  THEN
+    colors := oldColors ; allocated := oldAllocated ;
+    font := oldFont ; bold := oldBold
+  END ;
+  FreeStyle ;
+  IF ok
+  THEN
+    colors := newColors ; allocated := newAllocated ;
+    font := newFont ; bold := newBold
+  ELSE
+    colors := oldColors ; allocated := oldAllocated ;
+    font := oldFont ; bold := oldBold
+  END
+END Reload ;
+
+PROCEDURE Done ;
+BEGIN
+  FreeStyle ;
   IF gc # NIL
   THEN
     IF XFreeGC (dpy, gc) = 0 THEN END ;

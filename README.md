@@ -56,7 +56,7 @@ env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS DISPLAY=:91 \
 
 ## Configuration
 
-Settings go in `~/.config/mosaic/mosaicrc`, one `key = value` per line:
+Settings go in `~/.config/mosaic/mosaicrc`, one `key = value` per line. Saving the file applies it to the desktop, window frames and panel within a few seconds; open launcher and file manager windows keep their look until reopened.
 
 ```
 desktops = 4

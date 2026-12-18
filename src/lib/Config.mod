@@ -1,8 +1,8 @@
 IMPLEMENTATION MODULE Config ;
 
 FROM SYSTEM IMPORT ADR, ADDRESS ;
-FROM libc IMPORT getenv ;
-FROM Posix IMPORT ENOENT ;
+FROM libc IMPORT getenv, time ;
+FROM Posix IMPORT ENOENT, mx_file_info ;
 IMPORT Str, Log, TextFile ;
 
 CONST
@@ -15,10 +15,16 @@ TYPE
     value: ARRAY [0..255] OF CHAR ;
   END ;
 
+  Stamp = RECORD
+    mtime, size: LONGINT ;
+  END ;
+
 VAR
   entries: ARRAY [0..MaxEntries - 1] OF Entry ;
   count: CARDINAL ;
   buffer: ARRAY [0..MaxFile] OF CHAR ;
+  loaded, last: Stamp ;
+  checked: LONGINT ;
 
 (* $XDG_CONFIG_HOME or ~/.config joined with name *)
 PROCEDURE ConfigPath (name: ARRAY OF CHAR; VAR path: ARRAY OF CHAR) : BOOLEAN ;
@@ -99,6 +105,44 @@ BEGIN
   INC (count)
 END ParseLine ;
 
+(* a missing file has a stamp of its own *)
+PROCEDURE ReadStamp (VAR s: Stamp) ;
+VAR
+  path: ARRAY [0..4095] OF CHAR ;
+  mode: CARDINAL ;
+BEGIN
+  IF (NOT ConfigPath ("mosaic/mosaicrc", path)) OR
+     (mx_file_info (ADR (path), 1, mode, s.size, s.mtime) # 0)
+  THEN
+    s.mtime := -1 ;
+    s.size := -1
+  END
+END ReadStamp ;
+
+PROCEDURE Same (VAR a, b: Stamp) : BOOLEAN ;
+BEGIN
+  RETURN (a.mtime = b.mtime) AND (a.size = b.size)
+END Same ;
+
+PROCEDURE Changed () : BOOLEAN ;
+VAR
+  now: LONGINT ;
+  s: Stamp ;
+  settled: BOOLEAN ;
+BEGIN
+  now := time (NIL) ;
+  IF now = checked
+  THEN
+    RETURN FALSE
+  END ;
+  checked := now ;
+  ReadStamp (s) ;
+  (* editors truncate or replace the file before the new text is there *)
+  settled := Same (s, last) ;
+  last := s ;
+  RETURN settled AND NOT Same (s, loaded)
+END Changed ;
+
 PROCEDURE Load ;
 VAR
   path: ARRAY [0..4095] OF CHAR ;
@@ -108,6 +152,8 @@ VAR
   overlong: BOOLEAN ;
 BEGIN
   count := 0 ;
+  ReadStamp (loaded) ;
+  last := loaded ;
   IF NOT ConfigPath ("mosaic/mosaicrc", path)
   THEN
     RETURN
@@ -200,5 +246,6 @@ BEGIN
 END GetInt ;
 
 BEGIN
-  count := 0
+  count := 0 ;
+  checked := 0
 END Config.

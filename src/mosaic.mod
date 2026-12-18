@@ -109,6 +109,12 @@ BEGIN
       restartAt := -1 ;
       StartPanel
     END ;
+    IF Config.Changed ()
+    THEN
+      Config.Load ;
+      Gfx.Reload ;
+      Wm.Reload
+    END ;
     IF mx_take_signal () # 0
     THEN
       Wm.quit := TRUE

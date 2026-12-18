@@ -26,6 +26,10 @@ VAR
 
 PROCEDURE Init () : BOOLEAN ;
 PROCEDURE Done ;
+
+(* take colors and fonts from the config again; keeps the old ones when no
+   font opens *)
+PROCEDURE Reload ;
 PROCEDURE Pixel (c: Color) : LONGCARD ;
 
 (* a buffered surface draws to a pixmap and shows it on Flush *)
