@@ -43,6 +43,7 @@ CONST
   MotifDecorations = 2 ;
   CascadeStep = 24 ;
   DoubleClickTime = 400 ;
+  DropStartTime = 3000 ;
   DragMask = ButtonMotionMask + ButtonReleaseMask + PointerMotionMask ;
   StateRemove = 0 ;
   StateAdd = 1 ;
@@ -72,6 +73,10 @@ VAR
   hoverFrame: Client ;
   hoverPart: Part ;
   cursors: ARRAY Part OF Cursor ;
+  (* the drop-down terminal, and the process whose window will become it *)
+  dropdown: Client ;
+  dropPid: INTEGER ;
+  dropTime: Time ;
 
 PROCEDURE HasBit (mask: LONGCARD; bit: LONGCARD) : BOOLEAN ;
 BEGIN
@@ -119,6 +124,35 @@ BEGIN
   INC (n)
 END Put ;
 
+(* a dialog floats with its pinned owner, or it would open behind it *)
+PROCEDURE OnTop (c: Client) : BOOLEAN ;
+VAR
+  parent: Client ;
+BEGIN
+  IF c^.above OR (c^.transientFor = None)
+  THEN
+    RETURN c^.above
+  END ;
+  parent := Clients.Find (c^.transientFor) ;
+  RETURN (parent # NIL) AND parent^.above
+END OnTop ;
+
+(* the normal windows and dialogs whose OnTop is top *)
+PROCEDURE PutLayer (list: Longs; VAR n: CARDINAL; top: BOOLEAN) ;
+VAR
+  c: Client ;
+BEGIN
+  c := Clients.stackTop ;
+  WHILE c # NIL DO
+    IF ((c^.kind = Normal) OR (c^.kind = Dialog)) AND
+       NOT ((c = focused) AND c^.fullscreen) AND (OnTop (c) = top)
+    THEN
+      Put (list, n, c)
+    END ;
+    c := c^.stackNext
+  END
+END PutLayer ;
+
 PROCEDURE Restack ;
 VAR
   list: Longs ;
@@ -141,15 +175,8 @@ BEGIN
     IF c^.kind = Dock THEN Put (list, n, c) END ;
     c := c^.stackNext
   END ;
-  c := Clients.stackTop ;
-  WHILE c # NIL DO
-    IF ((c^.kind = Normal) OR (c^.kind = Dialog)) AND
-       NOT ((c = focused) AND c^.fullscreen)
-    THEN
-      Put (list, n, c)
-    END ;
-    c := c^.stackNext
-  END ;
+  PutLayer (list, n, TRUE) ;
+  PutLayer (list, n, FALSE) ;
   c := Clients.stackTop ;
   WHILE c # NIL DO
     IF c^.kind = DesktopKind THEN Put (list, n, c) END ;
@@ -238,7 +265,14 @@ BEGIN
   THEN
     SendProtocol (c, Atoms.WmTakeFocus)
   END ;
-  Ewmh.SetActive (c^.window)
+  Ewmh.SetActive (c^.window) ;
+  (* a fullscreen window covers the panel and the rest only while focused *)
+  IF (old # c) AND
+     (c^.fullscreen OR ((old # NIL) AND old^.fullscreen AND
+                        (MonitorOf (old) = MonitorOf (c))))
+  THEN
+    Restack
+  END
 END Focus ;
 
 (* focus the most recently used window still visible here *)
@@ -614,6 +648,57 @@ BEGIN
   Fit (c)
 END Place ;
 
+(* the terminal hangs from the top of the monitor the pointer is on *)
+PROCEDURE DropGeometry (c: Client) ;
+VAR
+  w, h: INTEGER ;
+  r: Rect ;
+BEGIN
+  r := work[PointerMonitor ()] ;
+  w := r.width - Frames.ExtraWidth (c) ;
+  h := r.height DIV 2 - Frames.ExtraHeight (c) ;
+  Frames.Constrain (c, w, h) ;
+  c^.x := r.x ;
+  c^.y := r.y ;
+  c^.width := w ;
+  c^.height := h
+END DropGeometry ;
+
+(* shortcut: the window is recognised by its pid, so a terminal that hands
+   new windows to a running server (gnome-terminal) opens a normal one;
+   match startup ids if that matters *)
+PROCEDURE IsDropdown (c: Client) : BOOLEAN ;
+VAR
+  pid: LONGCARD ;
+BEGIN
+  RETURN (dropdown = NIL) AND (dropPid > 0) AND (c^.kind = Normal) AND
+         Props.GetCardinal (c^.window, Atoms.NetWmPid, XA_CARDINAL, pid) AND
+         (pid = VAL (LONGCARD, dropPid))
+END IsDropdown ;
+
+PROCEDURE ToggleDropdown ;
+BEGIN
+  IF dropdown = NIL
+  THEN
+    (* one that is still starting must not get a twin *)
+    IF (dropPid <= 0) OR (lastTime - dropTime >= DropStartTime)
+    THEN
+      dropPid := Desktop.LaunchTerminal () ;
+      dropTime := lastTime
+    END
+  ELSIF dropdown = focused
+  THEN
+    SetMinimized (dropdown, TRUE)
+  ELSE
+    IF NOT (dropdown^.fullscreen OR dropdown^.maximized)
+    THEN
+      DropGeometry (dropdown) ;
+      Frames.Apply (dropdown)
+    END ;
+    Activate (dropdown)
+  END
+END ToggleDropdown ;
+
 PROCEDURE Manage (w: Window) ;
 VAR
   c, parent: Client ;
@@ -687,7 +772,18 @@ BEGIN
     c^.x := c^.x - Frames.Left (c) ;
     c^.y := c^.y - Frames.Top (c)
   END ;
-  Place (c) ;
+  IF IsDropdown (c)
+  THEN
+    dropdown := c ;
+    c^.decorated := FALSE ;
+    c^.above := TRUE ;
+    c^.skipTaskbar := TRUE ;
+    c^.skipPager := TRUE ;
+    c^.desktop := AllDesktops ;
+    DropGeometry (c)
+  ELSE
+    Place (c)
+  END ;
   Frames.Create (c) ;
   Frames.Apply (c) ;
   GrabClicks (c) ;
@@ -723,6 +819,11 @@ BEGIN
     EndDrag
   END ;
   IF hoverFrame = c THEN hoverFrame := NIL END ;
+  IF dropdown = c
+  THEN
+    dropdown := NIL ;
+    dropPid := -1
+  END ;
   IF titleClickClient = c THEN titleClickClient := NIL END ;
   IF wasFocused
   THEN
@@ -984,6 +1085,18 @@ BEGIN
   Restack
 END SetFullscreen ;
 
+(* keep c over the other windows, but under the panel *)
+PROCEDURE SetAbove (c: Client; on: BOOLEAN) ;
+BEGIN
+  IF (NOT Reparented (c)) OR (c^.above = on)
+  THEN
+    RETURN
+  END ;
+  c^.above := on ;
+  Ewmh.SetClientState (c) ;
+  Restack
+END SetAbove ;
+
 PROCEDURE Wanted (action: LONGINT; current: BOOLEAN) : BOOLEAN ;
 BEGIN
   CASE action OF
@@ -1025,6 +1138,9 @@ BEGIN
   ELSIF prop = Atoms.NetWmStateSkipPager
   THEN
     c^.skipPager := Wanted (action, c^.skipPager)
+  ELSIF prop = Atoms.NetWmStateAbove
+  THEN
+    SetAbove (c, Wanted (action, c^.above))
   END
 END ChangeState ;
 
@@ -1446,6 +1562,8 @@ BEGIN
       IF focused # NIL THEN SetMaximized (focused, NOT focused^.maximized) END |
     Keys.FullscreenWindow:
       IF focused # NIL THEN SetFullscreen (focused, NOT focused^.fullscreen) END |
+    Keys.ToggleAbove:
+      IF focused # NIL THEN SetAbove (focused, NOT focused^.above) END |
     Keys.DesktopNext: SwitchDesktop (Neighbour (1)) |
     Keys.DesktopPrev: SwitchDesktop (Neighbour (-1)) |
     Keys.GotoDesktop: SwitchDesktop (arg) |
@@ -1455,6 +1573,7 @@ BEGIN
     Keys.MonitorPrev: SendToMonitor (-1) |
     Keys.OpenLauncher: Desktop.Launch (Desktop.Launcher) |
     Keys.OpenTerminal: Desktop.Launch (Desktop.Terminal) |
+    Keys.DropTerminal: ToggleDropdown |
     Keys.OpenFiles: Desktop.Launch (Desktop.Files) |
     Keys.VolumeUp: Keys.RunVolumeAction (Keys.VolumeUp) |
     Keys.VolumeDown: Keys.RunVolumeAction (Keys.VolumeDown) |
@@ -1919,6 +2038,9 @@ BEGIN
      (current < VAL (LONGCARD, desktopCount))
   THEN
     currentDesktop := VAL (INTEGER, current)
+  ELSIF currentDesktop >= desktopCount
+  THEN
+    currentDesktop := desktopCount - 1
   END ;
   Config.Get ("desktop.names", "", names) ;
   ok := TRUE ;
@@ -1945,6 +2067,35 @@ BEGIN
   END ;
   Ewmh.SetDesktops (desktopCount, currentDesktop)
 END SetupDesktops ;
+
+PROCEDURE Reload ;
+VAR
+  c: Client ;
+BEGIN
+  SetupDesktops ;
+  (* _NET_WORKAREA has an entry per desktop *)
+  area.width := -1 ;
+  UpdateWorkarea ;
+  c := Clients.first ;
+  WHILE c # NIL DO
+    IF c^.desktop >= desktopCount
+    THEN
+      c^.desktop := desktopCount - 1 ;
+      Ewmh.SetClientDesktop (c)
+    END ;
+    IF Reparented (c)
+    THEN
+      Frames.Recolor (c) ;
+      Show (c) ;
+      Frames.Draw (c, c = focused)
+    END ;
+    c := c^.next
+  END ;
+  IF (focused = NIL) OR NOT Visible (focused) THEN FocusFallback END ;
+  Desktop.Release ;
+  Desktop.Paint ;
+  Props.SetCardinal (root, Atoms.MosaicConfig, XA_CARDINAL, 1)
+END Reload ;
 
 PROCEDURE Start () : BOOLEAN ;
 BEGIN
@@ -1973,6 +2124,15 @@ PROCEDURE Stop ;
 VAR
   c: Client ;
 BEGIN
+  IF dropdown # NIL
+  THEN
+    (* the next window manager sees an ordinary window *)
+    SetMinimized (dropdown, FALSE) ;
+    dropdown^.above := FALSE ;
+    dropdown^.skipTaskbar := FALSE ;
+    dropdown^.skipPager := FALSE ;
+    Ewmh.SetClientState (dropdown)
+  END ;
   WHILE Clients.first # NIL DO
     c := Clients.first ;
     Unmanage (c, TRUE, FALSE)
@@ -2005,5 +2165,8 @@ BEGIN
   titleClickClient := NIL ;
   titleClickTime := 0 ;
   hoverFrame := NIL ;
+  dropdown := NIL ;
+  dropPid := -1 ;
+  dropTime := 0 ;
   hoverPart := Frames.Nowhere
 END Wm.

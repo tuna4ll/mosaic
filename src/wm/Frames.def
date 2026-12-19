@@ -21,6 +21,9 @@ PROCEDURE ExtraHeight (c: Client) : INTEGER ;
 
 PROCEDURE Create (c: Client) ;
 
+(* take the frame background from the palette *)
+PROCEDURE Recolor (c: Client) ;
+
 (* give the client back to the root at its current position *)
 PROCEDURE Release (c: Client; clientAlive: BOOLEAN) ;
 

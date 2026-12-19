@@ -9,6 +9,9 @@ VAR
 PROCEDURE Start () : BOOLEAN ;
 PROCEDURE Handle (VAR e: Event) ;
 
+(* apply a config and palette that were loaded again, and tell the panel *)
+PROCEDURE Reload ;
+
 (* return every client to the root and drop our root properties *)
 PROCEDURE Stop ;
 

@@ -42,6 +42,7 @@ BEGIN
   NetWmStateDemandsAttention := Get ("_NET_WM_STATE_DEMANDS_ATTENTION") ;
   NetWmStateSkipTaskbar := Get ("_NET_WM_STATE_SKIP_TASKBAR") ;
   NetWmStateSkipPager := Get ("_NET_WM_STATE_SKIP_PAGER") ;
+  NetWmStateAbove := Get ("_NET_WM_STATE_ABOVE") ;
   NetWmWindowType := Get ("_NET_WM_WINDOW_TYPE") ;
   NetWmWindowTypeDock := Get ("_NET_WM_WINDOW_TYPE_DOCK") ;
   NetWmWindowTypeDesktop := Get ("_NET_WM_WINDOW_TYPE_DESKTOP") ;
@@ -55,7 +56,8 @@ BEGIN
   NetRequestFrameExtents := Get ("_NET_REQUEST_FRAME_EXTENTS") ;
   NetWmPid := Get ("_NET_WM_PID") ;
   NetWmMoveresize := Get ("_NET_WM_MOVERESIZE") ;
-  MosaicCommand := Get ("_MOSAIC_COMMAND")
+  MosaicCommand := Get ("_MOSAIC_COMMAND") ;
+  MosaicConfig := Get ("_MOSAIC_CONFIG")
 END Init ;
 
 END Atoms.

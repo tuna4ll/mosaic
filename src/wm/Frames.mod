@@ -55,13 +55,18 @@ BEGIN
   RETURN 0
 END ExtraHeight ;
 
+PROCEDURE Recolor (c: Client) ;
+BEGIN
+  IF XSetWindowBackground (dpy, c^.frame, Gfx.Pixel (Gfx.Face)) = 0 THEN END
+END Recolor ;
+
 PROCEDURE Create (c: Client) ;
 BEGIN
   c^.frame := XCreateSimpleWindow (dpy, root, c^.x, c^.y,
                                    c^.width + ExtraWidth (c),
                                    c^.height + ExtraHeight (c), 0, 0, 0) ;
   IF XSelectInput (dpy, c^.frame, FrameMask) = 0 THEN END ;
-  IF XSetWindowBackground (dpy, c^.frame, Gfx.Pixel (Gfx.Face)) = 0 THEN END ;
+  Recolor (c) ;
   IF XSetWindowBorderWidth (dpy, c^.window, 0) = 0 THEN END ;
   IF XAddToSaveSet (dpy, c^.window) = 0 THEN END ;
   IF XReparentWindow (dpy, c^.window, c^.frame, Left (c), Top (c)) = 0 THEN END ;

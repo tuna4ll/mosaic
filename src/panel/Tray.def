@@ -15,6 +15,9 @@ PROCEDURE Width () : INTEGER ;
 (* put the icons at x, y in the parent *)
 PROCEDURE Place (x, y: INTEGER) ;
 
+(* a new icon size and face color; Place must follow *)
+PROCEDURE Restyle (iconSize: INTEGER) ;
+
 (* true when e belonged to the tray; the width may have changed *)
 PROCEDURE Handle (VAR e: Event) : BOOLEAN ;
 

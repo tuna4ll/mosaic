@@ -47,6 +47,8 @@ env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS DISPLAY=:91 \
 | Alt+F1 / F2 / F3 | launcher / terminal / files |
 | Alt+Tab, Alt+Shift+Tab | switch windows |
 | Alt+F4 / F9 / F10 / F11 | close / minimize / maximize / fullscreen |
+| Alt+F12 | drop-down terminal, on the monitor with the pointer |
+| Alt+F8 | keep the window on top of the others |
 | Ctrl+Alt+Left/Right, Ctrl+Alt+1–9 | switch desktop |
 | Ctrl+Alt+Shift+Left/Right | move window to the next desktop |
 | Super+Shift+Left/Right | move window to the next monitor |
@@ -54,7 +56,7 @@ env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS DISPLAY=:91 \
 
 ## Configuration
 
-Settings go in `~/.config/mosaic/mosaicrc`, one `key = value` per line:
+Settings go in `~/.config/mosaic/mosaicrc`, one `key = value` per line. Saving the file applies it to the desktop, window frames and panel within a few seconds; open launcher and file manager windows keep their look until reopened.
 
 ```
 desktops = 4

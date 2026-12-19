@@ -58,6 +58,7 @@ BEGIN
   Add (s, n, Atoms.NetWmStateDemandsAttention) ;
   Add (s, n, Atoms.NetWmStateSkipTaskbar) ;
   Add (s, n, Atoms.NetWmStateSkipPager) ;
+  Add (s, n, Atoms.NetWmStateAbove) ;
   Add (s, n, Atoms.NetWmName) ;
   Add (s, n, Atoms.NetWmWindowType) ;
   Add (s, n, Atoms.NetWmWindowTypeDock) ;
@@ -182,6 +183,7 @@ BEGIN
   IF c^.urgent THEN s[n] := Atoms.NetWmStateDemandsAttention ; INC (n) END ;
   IF c^.skipTaskbar THEN s[n] := Atoms.NetWmStateSkipTaskbar ; INC (n) END ;
   IF c^.skipPager THEN s[n] := Atoms.NetWmStateSkipPager ; INC (n) END ;
+  IF c^.above THEN s[n] := Atoms.NetWmStateAbove ; INC (n) END ;
   Props.SetCardinals (c^.window, Atoms.NetWmState, XA_ATOM, s, n)
 END SetClientState ;
 

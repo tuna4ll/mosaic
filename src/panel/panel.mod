@@ -5,7 +5,8 @@ MODULE panel ;
 
 FROM Xlib IMPORT XMapWindow, XMoveResizeWindow, XSelectInput, Expose,
                  ButtonPress, ConfigureNotify, PropertyChangeMask,
-                 StructureNotifyMask, XA_CARDINAL ;
+                 StructureNotifyMask, XA_CARDINAL, PropertyNotify,
+                 XSetWindowBackground ;
 FROM XGlue IMPORT Event, mx_set_input_hint ;
 FROM XServer IMPORT dpy, root, height, monitors, primary ;
 FROM Posix IMPORT mx_watch_signals, mx_take_signal, mx_init_locale,
@@ -42,9 +43,8 @@ VAR
   clockFormat: ARRAY [0..63] OF CHAR ;
   atBottom: BOOLEAN ;
   pressed: INTEGER ;
-  running: BOOLEAN ;
+  running, reload: BOOLEAN ;
   event: Event ;
-  position: ARRAY [0..15] OF CHAR ;
 
 PROCEDURE AddZone (kind: ZoneKind; x, w, index: INTEGER) ;
 BEGIN
@@ -339,8 +339,9 @@ BEGIN
     Menu.Add (m, "Minimize", TRUE)
   END ;
   Menu.Add (m, "Maximize", TRUE) ;
+  Menu.AddChecked (m, "Always on Top", t.above) ;
   Menu.AddSeparator (m) ;
-  moveFirst := 3 ;
+  moveFirst := 4 ;
   FOR i := 0 TO Tasks.desktops - 1 DO
     label := "Move to " ;
     IF Str.Append (Tasks.names[i], label) THEN END ;
@@ -355,6 +356,9 @@ BEGIN
   ELSIF choice = 1
   THEN
     Tasks.ToggleMaximize (t.window)
+  ELSIF choice = 2
+  THEN
+    Tasks.ToggleAbove (t.window)
   ELSIF (choice >= moveFirst) AND (choice < moveFirst + Tasks.desktops)
   THEN
     Tasks.SendTo (t.window, choice - moveFirst)
@@ -463,6 +467,11 @@ BEGIN
     (* the screen or the monitors changed; follow the primary one *)
     XServer.UpdateMonitors ;
     Place
+  ELSIF (e.window = root) AND (e.type = PropertyNotify) AND
+        (e.atom = Atoms.MosaicConfig)
+  THEN
+    (* left to the main loop: a menu may be open *)
+    reload := TRUE
   ELSIF Tray.Handle (e) OR Tasks.Changed (e)
   THEN
     Draw
@@ -498,6 +507,34 @@ BEGIN
                       strut, 12)
 END Place ;
 
+PROCEDURE ReadSettings ;
+VAR
+  position: ARRAY [0..15] OF CHAR ;
+BEGIN
+  Config.Get ("clock.format", "%a %d %b  %H:%M", clockFormat) ;
+  Config.Get ("panel.position", "top", position) ;
+  atBottom := Str.Equal (position, "bottom") ;
+  IF NOT (atBottom OR Str.Equal (position, "top"))
+  THEN
+    Log.Error2 ("unknown panel.position, using top", position)
+  END ;
+  barHeight := Gfx.lineHeight + 14
+END ReadSettings ;
+
+PROCEDURE Reload ;
+BEGIN
+  Config.Load ;
+  Gfx.Reload ;
+  ReadSettings ;
+  IF UpdateClock () THEN END ;
+  IF XSetWindowBackground (dpy, panel^.window, Gfx.Pixel (Gfx.Face)) = 0
+  THEN
+  END ;
+  Place ;
+  Tray.Restyle (barHeight - 10) ;
+  Draw
+END Reload ;
+
 (* milliseconds until the clock needs to change *)
 PROCEDURE UntilNextMinute () : INTEGER ;
 BEGIN
@@ -519,17 +556,10 @@ BEGIN
     XServer.Close ;
     exit (1)
   END ;
-  Config.Get ("clock.format", "%a %d %b  %H:%M", clockFormat) ;
-  Config.Get ("panel.position", "top", position) ;
-  atBottom := Str.Equal (position, "bottom") ;
-  IF NOT (atBottom OR Str.Equal (position, "top"))
-  THEN
-    Log.Error2 ("unknown panel.position, using top", position)
-  END ;
+  ReadSettings ;
   clockText[0] := 0C ;
   IF UpdateClock () THEN END ;
   pressed := -1 ;
-  barHeight := Gfx.lineHeight + 14 ;
   barWidth := monitors[primary].width ;
   panel := Win.Create ("Mosaic Panel", "mosaic-panel", barWidth, barHeight,
                        0, 0) ;
@@ -547,10 +577,16 @@ BEGIN
   Tasks.Init (panel^.window) ;
   IF XMapWindow (dpy, panel^.window) = 0 THEN END ;
   running := TRUE ;
+  reload := FALSE ;
   WHILE running DO
     IF XServer.WaitEvent (UntilNextMinute ()) AND XServer.NextEvent (event)
     THEN
       Dispatch (event)
+    END ;
+    IF reload
+    THEN
+      reload := FALSE ;
+      Reload
     END ;
     IF UpdateClock ()
     THEN

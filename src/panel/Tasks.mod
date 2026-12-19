@@ -25,9 +25,11 @@ BEGIN
   t.minimized := FALSE ;
   t.urgent := FALSE ;
   t.skip := FALSE ;
+  t.above := FALSE ;
   n := Props.GetCardinals (t.window, Atoms.NetWmState, XA_ATOM, states) ;
   FOR i := 1 TO n DO
     IF states[i - 1] = Atoms.NetWmStateHidden THEN t.minimized := TRUE END ;
+    IF states[i - 1] = Atoms.NetWmStateAbove THEN t.above := TRUE END ;
     IF states[i - 1] = Atoms.NetWmStateSkipTaskbar THEN t.skip := TRUE END ;
     IF states[i - 1] = Atoms.NetWmStateDemandsAttention THEN t.urgent := TRUE END
   END
@@ -272,6 +274,11 @@ BEGIN
   Send (w, Atoms.NetWmState, Toggle, Atoms.NetWmStateMaximizedVert,
         Atoms.NetWmStateMaximizedHorz)
 END ToggleMaximize ;
+
+PROCEDURE ToggleAbove (w: Window) ;
+BEGIN
+  Send (w, Atoms.NetWmState, Toggle, Atoms.NetWmStateAbove, 0)
+END ToggleAbove ;
 
 PROCEDURE Close (w: Window) ;
 BEGIN

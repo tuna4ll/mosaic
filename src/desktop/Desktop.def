@@ -14,6 +14,9 @@ PROCEDURE Release ;
 
 PROCEDURE Launch (p: Program) ;
 
+(* returns the pid, or -1 with the reason already logged *)
+PROCEDURE LaunchTerminal () : INTEGER ;
+
 (* show the menu at x, y; desktop is set for SwitchTo *)
 PROCEDURE RootMenu (x, y: INTEGER; t: Time; current, count: INTEGER;
                     other: Dispatch; VAR desktop: INTEGER) : Choice ;
